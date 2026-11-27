@@ -14,7 +14,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; overflow: hidden; background-color: #0f4c81; }
-    /* Menggeser iframe ke atas sebesar 36px untuk menyembunyikan banner Google Apps Script */
+    /* Tinggi banner Google Apps Script tepat 36px (atau 0px di mode tertentu) */
     iframe {
       position: fixed;
       top: -36px;
@@ -22,7 +22,7 @@
       width: 100%;
       height: calc(100% + 36px);
       border: none;
-      background: #f1f5f9;
+      background: #f4f7fb;
     }
   </style>
 </head>
@@ -31,7 +31,6 @@
   <iframe id="app-frame" src="https://script.google.com/macros/s/AKfycbwFSaQF9MEeI1JZMBmRgFy6bgYw4FMle2OefBjkAl05yD1spHQmj-hvfs47v0FUzyS5/exec" allow="clipboard-read; clipboard-write"></iframe>
 
   <script>
-    // Dynamic PWA Manifest agar bisa di-install ke Home Screen Android ("Add to Home Screen")
     const manifestData = {
       name: "Disiplin Pro & Absen Guru – SMP Al-Azhar",
       short_name: "Disiplin Pro",
@@ -46,8 +45,7 @@
         purpose: "any maskable"
       }]
     };
-    const stringManifest = JSON.stringify(manifestData);
-    const blob = new Blob([stringManifest], {type: 'application/json'});
+    const blob = new Blob([JSON.stringify(manifestData)], {type: 'application/json'});
     document.getElementById('pwa-manifest').setAttribute('href', URL.createObjectURL(blob));
   </script>
 </body>
