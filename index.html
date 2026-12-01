@@ -1,18 +1,55 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#0d6efd">
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js');
-    });
-  }
-</script>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#059669">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Siakad Al-Azhar">
+  <link id="pwa-manifest-link" rel="manifest">
   <title>Siakad SMP Al-Azhar Yayasan Abdussalam</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script>
+    // Injeksi otomatis Manifest PWA & Service Worker dalam 1 file
+    (function setupPwa() {
+      const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+        '<rect width="512" height="512" rx="110" fill="#059669"/>' +
+        '<rect x="166" y="130" width="180" height="180" fill="none" stroke="#FDE68A" stroke-width="14"/>' +
+        '<rect x="166" y="130" width="180" height="180" fill="none" stroke="#FDE68A" stroke-width="14" transform="rotate(45 256 220)"/>' +
+        '<text x="256" y="236" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="68" fill="#FFFFFF">AA</text>' +
+        '<text x="256" y="395" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" font-size="44" fill="#FFFFFF">AL-AZHAR</text>' +
+      '</svg>';
+      const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+
+      const manifestData = {
+        name: 'Siakad SMP Al-Azhar Yayasan Abdussalam',
+        short_name: 'Siakad Al-Azhar',
+        description: 'Sistem Kedisiplinan, Prestasi, BK & Absensi SMP Al-Azhar',
+        start_url: window.location.href,
+        display: 'standalone',
+        background_color: '#F5F7FA',
+        theme_color: '#059669',
+        orientation: 'portrait-primary',
+        icons: [
+          { src: iconUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+          { src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+        ]
+      };
+
+      const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
+      const manifestLink = document.getElementById('pwa-manifest-link');
+      if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+
+      if ('serviceWorker' in navigator) {
+        const swCode = "self.addEventListener('install', e => self.skipWaiting());" +
+                       "self.addEventListener('activate', e => e.waitUntil(clients.claim()));" +
+                       "self.addEventListener('fetch', e => {});";
+        const swBlob = new Blob([swCode], { type: 'application/javascript' });
+        navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(function() {});
+      }
+    })();
+  </script>
   <style>
     html, body {
       margin: 0;
@@ -29,29 +66,152 @@
       height: 100vh;
       display: block;
     }
+    #parent-cam-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      z-index: 9999;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      color: #FFFFFF;
+    }
+    #parent-cam-box {
+      width: 100%;
+      max-width: 420px;
+      background: #18181B;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 2px solid #10B981;
+    }
+    .cam-header {
+      padding: 12px 16px;
+      background: #059669;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .btn-close-cam {
+      background: #EF4444;
+      color: #FFF;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <iframe
     id="siakad-frame"
-    src="https://script.google.com/macros/s/AKfycbwZGf8-hCPdriDXdpp75uYKq1BHCCBa36_BYQG_bd8Fevk2eytJMfVfjUdAytm0AyhENA/exec"
+    src="URL_WEB_APP_ANDA"
     allow="camera *; microphone *; geolocation *; clipboard-write *; fullscreen *"
     allowfullscreen>
   </iframe>
 
+  <!-- Modal Kamera Top-Level HTTPS agar tidak diblokir sandbox Google -->
+  <div id="parent-cam-overlay">
+    <div id="parent-cam-box">
+      <div class="cam-header">
+        <span>Scan Barcode / QR Absensi</span>
+        <button type="button" class="btn-close-cam" onclick="stopParentCamera()">Tutup Kamera</button>
+      </div>
+      <div id="parent-qr-reader" style="width:100%; min-height:260px;"></div>
+      <div style="padding:10px 14px; font-size:12px; color:#A1A1AA; text-align:center;">
+        Arahkan kamera ke Barcode NISN Siswa / Kartu Guru
+      </div>
+    </div>
+  </div>
+
   <script>
     const frame = document.getElementById('siakad-frame');
     let activeNdefReader = null;
+    let parentQrScanner = null;
+    let lastCode = '';
+    let lastTime = 0;
 
-    // Jembatan Web NFC Top-Level HTTPS untuk HP Android
+    function notifyBridgeReady() {
+      try {
+        frame.contentWindow.postMessage({ type: 'PARENT_BRIDGE_READY' }, '*');
+      } catch (e) {}
+    }
+
+    frame.addEventListener('load', function() {
+      notifyBridgeReady();
+      setTimeout(notifyBridgeReady, 1200);
+    });
+
+    async function startParentCamera() {
+      const overlay = document.getElementById('parent-cam-overlay');
+      overlay.style.display = 'flex';
+      if (typeof Html5Qrcode === 'undefined') {
+        frame.contentWindow.postMessage({ type: 'PARENT_NFC_ERROR', message: 'Library kamera belum siap.' }, '*');
+        return;
+      }
+      parentQrScanner = new Html5Qrcode('parent-qr-reader');
+      const cfg = { fps: 10, qrbox: { width: 230, height: 150 } };
+      const onSuccess = function(decodedText) {
+        const now = Date.now();
+        if (decodedText === lastCode && (now - lastTime) < 3000) return;
+        lastCode = decodedText;
+        lastTime = now;
+        frame.contentWindow.postMessage({ type: 'PARENT_NFC_SCANNED', code: decodedText }, '*');
+      };
+      try {
+        await parentQrScanner.start({ facingMode: 'environment' }, cfg, onSuccess, function() {});
+      } catch (e1) {
+        try {
+          const cams = await Html5Qrcode.getCameras();
+          if (cams && cams.length > 0) {
+            await parentQrScanner.start(cams[0].id, cfg, onSuccess, function() {});
+          } else {
+            throw new Error('Kamera tidak ditemukan pada perangkat.');
+          }
+        } catch (e2) {
+          stopParentCamera();
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_ERROR',
+            message: 'Izin kamera ditolak/gagal: ' + e2.message
+          }, '*');
+        }
+      }
+    }
+
+    function stopParentCamera() {
+      const overlay = document.getElementById('parent-cam-overlay');
+      overlay.style.display = 'none';
+      if (parentQrScanner) {
+        parentQrScanner.stop().then(function() {
+          parentQrScanner.clear();
+          parentQrScanner = null;
+        }).catch(function() { parentQrScanner = null; });
+      }
+    }
+
+    // Jembatan Web NFC & Kamera Top-Level HTTPS untuk HP Android
     window.addEventListener('message', async function(event) {
       if (!event.data || typeof event.data !== 'object') return;
+
+      if (event.data.type === 'PING_PARENT_BRIDGE') {
+        notifyBridgeReady();
+        return;
+      }
+
+      if (event.data.type === 'REQ_PARENT_CAMERA_SCAN') {
+        startParentCamera();
+        return;
+      }
 
       if (event.data.type === 'REQ_PARENT_NFC_SCAN') {
         if (!('NDEFReader' in window)) {
           frame.contentWindow.postMessage({
             type: 'PARENT_NFC_ERROR',
-            message: 'Browser/HP ini tidak mendukung Web NFC. Gunakan Chrome di HP Android ber-NFC atau gunakan USB NFC Reader / Kamera Barcode.'
+            message: 'Browser/HP ini tidak mendukung Web NFC. Pastikan memakai Chrome Android dan fitur NFC di HP sudah dinyalakan.'
           }, '*');
           return;
         }
@@ -80,10 +240,12 @@
               }
             };
           }
+          frame.contentWindow.postMessage({ type: 'PARENT_NFC_STARTED' }, '*');
         } catch (err) {
+          activeNdefReader = null;
           frame.contentWindow.postMessage({
             type: 'PARENT_NFC_ERROR',
-            message: 'Gagal mengaktifkan NFC HP: ' + err.message
+            message: 'Gagal mengaktifkan NFC HP: ' + err.message + '. Pastikan NFC HP menyala.'
           }, '*');
         }
       }
