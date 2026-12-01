@@ -109,7 +109,7 @@
 <body>
   <iframe
     id="siakad-frame"
-    src="URL_WEB_APP_ANDA"
+    src="https://script.google.com/macros/s/AKfycbwZGf8-hCPdriDXdpp75uYKq1BHCCBa36_BYQG_bd8Fevk2eytJMfVfjUdAytm0AyhENA/exec"
     allow="camera *; microphone *; geolocation *; clipboard-write *; fullscreen *"
     allowfullscreen>
   </iframe>
@@ -135,10 +135,21 @@
     let lastCode = '';
     let lastTime = 0;
 
-    function notifyBridgeReady() {
+    function sendToInnerFrames(msgObj) {
       try {
-        frame.contentWindow.postMessage({ type: 'PARENT_BRIDGE_READY' }, '*');
+        frame.contentWindow.postMessage(msgObj, '*');
       } catch (e) {}
+      try {
+        if (frame.contentWindow && frame.contentWindow.frames) {
+          for (let i = 0; i < frame.contentWindow.frames.length; i++) {
+            frame.contentWindow.frames[i].postMessage(msgObj, '*');
+          }
+        }
+      } catch (e) {}
+    }
+
+    function notifyBridgeReady() {
+      sendToInnerFrames({ type: 'PARENT_BRIDGE_READY' });
     }
 
     frame.addEventListener('load', function() {
@@ -150,7 +161,7 @@
       const overlay = document.getElementById('parent-cam-overlay');
       overlay.style.display = 'flex';
       if (typeof Html5Qrcode === 'undefined') {
-        frame.contentWindow.postMessage({ type: 'PARENT_NFC_ERROR', message: 'Library kamera belum siap.' }, '*');
+        sendToInnerFrames({ type: 'PARENT_NFC_ERROR', message: 'Library kamera belum siap.' });
         return;
       }
       parentQrScanner = new Html5Qrcode('parent-qr-reader');
@@ -160,7 +171,7 @@
         if (decodedText === lastCode && (now - lastTime) < 3000) return;
         lastCode = decodedText;
         lastTime = now;
-        frame.contentWindow.postMessage({ type: 'PARENT_NFC_SCANNED', code: decodedText }, '*');
+        sendToInnerFrames({ type: 'PARENT_NFC_SCANNED', code: decodedText });
       };
       try {
         await parentQrScanner.start({ facingMode: 'environment' }, cfg, onSuccess, function() {});
@@ -174,10 +185,10 @@
           }
         } catch (e2) {
           stopParentCamera();
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_ERROR',
             message: 'Izin kamera ditolak/gagal: ' + e2.message
-          }, '*');
+          });
         }
       }
     }
@@ -209,10 +220,10 @@
 
       if (event.data.type === 'REQ_PARENT_NFC_SCAN') {
         if (!('NDEFReader' in window)) {
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_ERROR',
             message: 'Browser/HP ini tidak mendukung Web NFC. Pastikan memakai Chrome Android dan fitur NFC di HP sudah dinyalakan.'
-          }, '*');
+          });
           return;
         }
         try {
@@ -233,43 +244,43 @@
               }
               const finalUid = textData || nfcEvent.serialNumber || '';
               if (finalUid) {
-                frame.contentWindow.postMessage({
+                sendToInnerFrames({
                   type: 'PARENT_NFC_SCANNED',
                   code: finalUid
-                }, '*');
+                });
               }
             };
           }
-          frame.contentWindow.postMessage({ type: 'PARENT_NFC_STARTED' }, '*');
+          sendToInnerFrames({ type: 'PARENT_NFC_STARTED' });
         } catch (err) {
           activeNdefReader = null;
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_ERROR',
             message: 'Gagal mengaktifkan NFC HP: ' + err.message + '. Pastikan NFC HP menyala.'
-          }, '*');
+          });
         }
       }
 
       if (event.data.type === 'REQ_PARENT_NFC_WRITE' && event.data.code) {
         if (!('NDEFReader' in window)) {
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_ERROR',
             message: 'Web NFC hanya tersedia di Google Chrome HP Android dengan NFC aktif.'
-          }, '*');
+          });
           return;
         }
         try {
           const writer = new NDEFReader();
           await writer.write(String(event.data.code));
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_WRITTEN',
             code: event.data.code
-          }, '*');
+          });
         } catch (err) {
-          frame.contentWindow.postMessage({
+          sendToInnerFrames({
             type: 'PARENT_NFC_ERROR',
             message: 'Gagal menulis ke kartu NFC: ' + err.message
-          }, '*');
+          });
         }
       }
     });
