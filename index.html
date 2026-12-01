@@ -159,11 +159,30 @@
 
     async function startParentCamera() {
       const overlay = document.getElementById('parent-cam-overlay');
+      const readerEl = document.getElementById('parent-qr-reader');
       overlay.style.display = 'flex';
+      readerEl.innerHTML = '<div style="padding:24px; text-align:center; color:#A1A1AA;">Meminta izin kamera perangkat...</div>';
+
       if (typeof Html5Qrcode === 'undefined') {
         sendToInnerFrames({ type: 'PARENT_NFC_ERROR', message: 'Library kamera belum siap.' });
         return;
       }
+
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const tempStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          tempStream.getTracks().forEach(function(t) { t.stop(); });
+        }
+      } catch (permErr) {
+        stopParentCamera();
+        sendToInnerFrames({
+          type: 'PARENT_NFC_ERROR',
+          message: 'Izin kamera diblokir di HP/Browser Anda. Ketuk ikon gembok/setelan di sebelah alamat URL Chrome -> Izin (Permissions) -> Izinkan Kamera, lalu muat ulang halaman.'
+        });
+        return;
+      }
+
+      readerEl.innerHTML = '';
       parentQrScanner = new Html5Qrcode('parent-qr-reader');
       const cfg = { fps: 10, qrbox: { width: 230, height: 150 } };
       const onSuccess = function(decodedText) {
