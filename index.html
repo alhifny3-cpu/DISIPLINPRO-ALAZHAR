@@ -12,6 +12,7 @@
       height: 100%;
       overflow: hidden;
       background: #F5F7FA;
+      font-family: 'Segoe UI', Arial, sans-serif;
     }
     iframe {
       border: none;
@@ -22,10 +23,85 @@
   </style>
 </head>
 <body>
-  <iframe 
-    src="https://script.google.com/macros/s/AKfycbwZGf8-hCPdriDXdpp75uYKq1BHCCBa36_BYQG_bd8Fevk2eytJMfVfjUdAytm0AyhENA/exec" 
-    allow="camera; microphone; nfc"
+  <iframe
+    id="siakad-frame"
+    src="https://script.google.com/macros/s/AKfycbwZGf8-hCPdriDXdpp75uYKq1BHCCBa36_BYQG_bd8Fevk2eytJMfVfjUdAytm0AyhENA/exec"
+    allow="camera *; microphone *; geolocation *; clipboard-write *; fullscreen *"
     allowfullscreen>
   </iframe>
+
+  <script>
+    const frame = document.getElementById('siakad-frame');
+    let activeNdefReader = null;
+
+    // Jembatan Web NFC Top-Level HTTPS untuk HP Android
+    window.addEventListener('message', async function(event) {
+      if (!event.data || typeof event.data !== 'object') return;
+
+      if (event.data.type === 'REQ_PARENT_NFC_SCAN') {
+        if (!('NDEFReader' in window)) {
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_ERROR',
+            message: 'Browser/HP ini tidak mendukung Web NFC. Gunakan Chrome di HP Android ber-NFC atau gunakan USB NFC Reader / Kamera Barcode.'
+          }, '*');
+          return;
+        }
+        try {
+          if (!activeNdefReader) {
+            activeNdefReader = new NDEFReader();
+            await activeNdefReader.scan();
+            activeNdefReader.onreading = function(nfcEvent) {
+              let textData = '';
+              if (nfcEvent.message && nfcEvent.message.records) {
+                for (let i = 0; i < nfcEvent.message.records.length; i++) {
+                  const rec = nfcEvent.message.records[i];
+                  if (rec.recordType === 'text') {
+                    const dec = new TextDecoder(rec.encoding || 'utf-8');
+                    textData = dec.decode(rec.data).trim();
+                    break;
+                  }
+                }
+              }
+              const finalUid = textData || nfcEvent.serialNumber || '';
+              if (finalUid) {
+                frame.contentWindow.postMessage({
+                  type: 'PARENT_NFC_SCANNED',
+                  code: finalUid
+                }, '*');
+              }
+            };
+          }
+        } catch (err) {
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_ERROR',
+            message: 'Gagal mengaktifkan NFC HP: ' + err.message
+          }, '*');
+        }
+      }
+
+      if (event.data.type === 'REQ_PARENT_NFC_WRITE' && event.data.code) {
+        if (!('NDEFReader' in window)) {
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_ERROR',
+            message: 'Web NFC hanya tersedia di Google Chrome HP Android dengan NFC aktif.'
+          }, '*');
+          return;
+        }
+        try {
+          const writer = new NDEFReader();
+          await writer.write(String(event.data.code));
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_WRITTEN',
+            code: event.data.code
+          }, '*');
+        } catch (err) {
+          frame.contentWindow.postMessage({
+            type: 'PARENT_NFC_ERROR',
+            message: 'Gagal menulis ke kartu NFC: ' + err.message
+          }, '*');
+        }
+      }
+    });
+  </script>
 </body>
 </html>
