@@ -121,9 +121,15 @@
         <span>Scan Barcode / QR Absensi</span>
         <button type="button" class="btn-close-cam" onclick="stopParentCamera()">Tutup Kamera</button>
       </div>
-      <div id="parent-qr-reader" style="width:100%; min-height:260px;"></div>
-      <div style="padding:10px 14px; font-size:12px; color:#A1A1AA; text-align:center;">
-        Arahkan kamera ke Barcode NISN Siswa / Kartu Guru
+      <div id="parent-qr-reader" style="width:100%; min-height:240px;"></div>
+      <div style="padding:12px 14px; text-align:center; background:#27272A;">
+        <p style="font-size:12px; color:#D4D4D8; margin-bottom:8px;">
+          Jika kamera live terblokir, gunakan tombol kamera langsung HP di bawah:
+        </p>
+        <input type="file" id="parent-native-cam-input" accept="image/*" capture="environment" style="display:none;" onchange="handleParentNativePhotoScan(this)">
+        <button type="button" onclick="document.getElementById('parent-native-cam-input').click()" style="width:100%; padding:10px; border:none; border-radius:10px; background:#10B981; color:#FFF; font-weight:700; font-size:13px; cursor:pointer;">
+          📷 Buka Kamera HP Langsung (Jepret Barcode)
+        </button>
       </div>
     </div>
   </div>
@@ -174,11 +180,7 @@
           tempStream.getTracks().forEach(function(t) { t.stop(); });
         }
       } catch (permErr) {
-        stopParentCamera();
-        sendToInnerFrames({
-          type: 'PARENT_NFC_ERROR',
-          message: 'Izin kamera diblokir di HP/Browser Anda. Ketuk ikon gembok/setelan di sebelah alamat URL Chrome -> Izin (Permissions) -> Izinkan Kamera, lalu muat ulang halaman.'
-        });
+        readerEl.innerHTML = '<div style="padding:20px; text-align:center; color:#FDE68A; font-size:13px;">Mode Live Stream diblokir browser.<br>Silakan tekan tombol hijau <strong>"Buka Kamera HP Langsung"</strong> di bawah untuk memotret Barcode!</div>';
         return;
       }
 
@@ -200,16 +202,28 @@
           if (cams && cams.length > 0) {
             await parentQrScanner.start(cams[0].id, cfg, onSuccess, function() {});
           } else {
-            throw new Error('Kamera tidak ditemukan pada perangkat.');
+            throw new Error('Kamera live tidak tersedia.');
           }
         } catch (e2) {
-          stopParentCamera();
-          sendToInnerFrames({
-            type: 'PARENT_NFC_ERROR',
-            message: 'Izin kamera ditolak/gagal: ' + e2.message
-          });
+          readerEl.innerHTML = '<div style="padding:20px; text-align:center; color:#FDE68A; font-size:13px;">Gunakan tombol hijau <strong>"Buka Kamera HP Langsung"</strong> di bawah untuk memindai barcode.</div>';
         }
       }
+    }
+
+    async function handleParentNativePhotoScan(inputEl) {
+      if (!inputEl.files || !inputEl.files[0]) return;
+      const file = inputEl.files[0];
+      const readerEl = document.getElementById('parent-qr-reader');
+      readerEl.innerHTML = '<div style="padding:24px; text-align:center; color:#10B981;">Membaca kode barcode dari foto...</div>';
+      try {
+        const fileScanner = new Html5Qrcode('parent-qr-reader');
+        const decodedText = await fileScanner.scanFile(file, true);
+        stopParentCamera();
+        sendToInnerFrames({ type: 'PARENT_NFC_SCANNED', code: decodedText });
+      } catch (err) {
+        readerEl.innerHTML = '<div style="padding:20px; text-align:center; color:#FCA5A5; font-size:13px;">Barcode tidak terbaca jelas. Coba dekatkan kamera dan pastikan pencahayaan terang.</div>';
+      }
+      inputEl.value = '';
     }
 
     function stopParentCamera() {
